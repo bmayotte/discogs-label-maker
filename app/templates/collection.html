@@ -1,0 +1,655 @@
+{% extends "base.html" %}
+{% block title %}Collection — Discogs Label Maker{% endblock %}
+{% block content %}
+<div class="collection-header">
+    <h1>{{ username }}'s Collection</h1>
+    <p>{{ releases|length }} releases found. Select the ones you want labels for.</p>
+    {% if index_status.ready %}
+    <p style="color: var(--accent); font-size: 0.9rem;">🎵 Music library indexed: {{ index_status.count }} tracks ready for auto-fill</p>
+    {% endif %}
+    <div id="stats-display" style="margin-top: 0.5rem; font-size: 0.9rem; color: var(--text-muted);">
+        <span id="stats-loading">Loading collection stats...</span>
+        <span id="stats-content" style="display: none;">
+            <span style="color: var(--accent);">📊</span> 
+            BPM: <span id="stats-bpm">-</span> | 
+            Duration: <span id="stats-duration">-</span>
+        </span>
+    </div>
+</div>
+
+<form method="POST" action="{{ url_for('main.generate') }}" id="label-form" class="collection-layout">
+    <div class="collection-pinned">
+        <div class="toolbar">
+            <div class="toolbar-left">
+                <button type="button" id="refresh-collection" class="btn btn-sm btn-refresh" title="Refresh collection from Discogs">⟳ Refresh</button>
+                <button type="button" id="bulk-autofill" class="btn btn-sm" title="Auto-fill BPM for all selected releases">🎵 Bulk Auto-fill</button>
+                <button type="button" id="select-all" class="btn btn-sm">Select All</button>
+                <button type="button" id="select-none" class="btn btn-sm">Select None</button>
+                <span id="selected-count" class="count-badge">0 selected</span>
+            </div>
+            <div class="toolbar-right">
+                <div class="view-toggle">
+                    <button type="button" class="btn btn-sm view-btn active" data-view="list" title="List view">☰</button>
+                    <button type="button" class="btn btn-sm view-btn" data-view="grid" title="Grid view">▦</button>
+                </div>
+                <label for="template_id">Label Size:</label>
+                <select name="template_id" id="template_id">
+                    {% for t in templates %}
+                    <option value="{{ t.id }}">{{ t.name }}</option>
+                    {% endfor %}
+                </select>
+                <input type="hidden" name="filename" id="filename-input" value="">
+                <button type="submit" class="btn btn-primary" id="generate-btn" disabled>Generate Labels PDF</button>
+            </div>
+        </div>
+        <div class="filter-bar">
+            <input type="text" id="search" placeholder="Filter by title, artist, label, or genre…" autocomplete="off">
+        </div>
+    </div>
+
+    <div class="collection-scroll">
+    <div id="list-view" class="view-active">
+        <table class="release-table" id="release-table">
+            <thead>
+                <tr>
+                    <th class="col-check"><input type="checkbox" id="header-check" title="Toggle all visible"></th>
+                    <th class="col-title sortable" data-sort="title">Title <span class="sort-arrow">▲</span></th>
+                    <th class="col-artist sortable" data-sort="artist">Artist <span class="sort-arrow"></span></th>
+                    <th class="col-label sortable" data-sort="label">Label <span class="sort-arrow"></span></th>
+                    <th class="col-genre sortable" data-sort="genre">Genre <span class="sort-arrow"></span></th>
+                    <th class="col-year sortable" data-sort="year">Year <span class="sort-arrow"></span></th>
+                    <th class="col-tracks sortable" data-sort="tracks">Tracks <span class="sort-arrow"></span></th>
+                    <th class="col-added sortable" data-sort="added">Added <span class="sort-arrow"></span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in releases %}
+                <tr class="release-row" data-index="{{ loop.index0 }}" data-rid="{{ r.release_id }}"
+                    data-search="{{ r.title|lower }} {{ r.artist|lower }} {{ r.label|lower }} {{ r.genres|join(' ')|lower }} {{ r.styles|join(' ')|lower }}"
+                    data-title="{{ r.title|lower }}"
+                    data-artist="{{ (r.artist or 'various artists')|lower }}"
+                    data-label="{{ r.label|lower }}"
+                    data-genre="{{ r.genres|join(', ')|lower }}"
+                    data-year="{{ r.year }}"
+                    data-tracks="{{ r.track_count }}"
+                    data-added="{{ r.date_added }}">
+                    <td class="col-check"><input type="checkbox" name="release_ids" value="{{ r.release_id }}"></td>
+                    <td class="col-title"><span class="title-link{% if r.release_id in edited_ids %} has-edits{% endif %}" data-rid="{{ r.release_id }}">{{ r.title }}</span></td>
+                    <td class="col-artist">{{ r.artist or 'Various Artists' }}</td>
+                    <td class="col-label">{{ r.label }}</td>
+                    <td class="col-genre">{% for g in r.genres %}<span class="genre-chip" data-genre="{{ g }}">{{ g }}</span>{% endfor %}{% for s in r.styles[:2] %}<span class="genre-chip style-chip" data-genre="{{ s }}">{{ s }}</span>{% endfor %}</td>
+                    <td class="col-year">{{ r.year or '—' }}</td>
+                    <td class="col-tracks">{{ r.track_count or '—' }}</td>
+                    <td class="col-added">{{ r.date_added or '—' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- GRID VIEW -->
+    <div id="grid-view" class="view-hidden">
+        <div class="release-grid">
+            {% for r in releases %}
+            <label class="release-card" data-index="{{ loop.index0 }}" data-rid="{{ r.release_id }}"
+                   data-search="{{ r.title|lower }} {{ r.artist|lower }} {{ r.label|lower }} {{ r.genres|join(' ')|lower }} {{ r.styles|join(' ')|lower }}">
+                <input type="checkbox" name="release_ids_grid" value="{{ r.release_id }}" class="grid-cb">
+                <div class="card-content">
+                    {% if r.thumb %}
+                    <img src="{{ r.thumb }}" alt="" class="thumb" loading="lazy">
+                    {% else %}
+                    <div class="thumb placeholder">🎵</div>
+                    {% endif %}
+                    <div class="card-info">
+                        <div class="card-title"><span class="title-link{% if r.release_id in edited_ids %} has-edits{% endif %}" data-rid="{{ r.release_id }}">{{ r.title }}</span></div>
+                        <div class="card-artist">{{ r.artist or 'Various Artists' }}</div>
+                        <div class="card-label">{{ r.label }}{% if r.track_count %} · {{ r.track_count }} tracks{% endif %}</div>
+                        {% if r.genres %}
+                        <div class="card-genre">{{ r.genres|join(', ') }}{% if r.styles %} · {{ r.styles[:2]|join(', ') }}{% endif %}</div>
+                        {% endif %}
+                    </div>
+                </div>
+            </label>
+            {% endfor %}
+        </div>
+    </div>
+    </div><!-- end collection-scroll -->
+</form>
+
+<!-- Track Metadata Modal -->
+<div id="track-modal" class="modal-overlay" style="display:none">
+    <div class="modal">
+        <div class="modal-header">
+            <h2 id="modal-title">Loading…</h2>
+            <button type="button" class="modal-close" id="modal-close" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-meta" id="modal-meta"></div>
+        <div class="modal-body">
+            <table class="track-edit-table">
+                <thead>
+                    <tr>
+                        <th>Pos</th>
+                        <th>Track</th>
+                        <th>Duration</th>
+                        <th>BPM</th>
+                        <th>Rating</th>
+                        <th>Notes</th>
+                    </tr>
+                </thead>
+                <tbody id="modal-tracks"></tbody>
+            </table>
+        </div>
+        <div class="modal-footer">
+            <span id="modal-status" class="modal-status"></span>
+            <button type="button" class="btn btn-sm" id="modal-autofill" title="Auto-fill BPM from local music library">🎵 Auto-fill All</button>
+            <button type="button" class="btn" id="modal-cancel">Cancel</button>
+            <button type="button" class="btn btn-primary" id="modal-save">Save</button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    // --- State ---
+    let currentView = 'list';
+    let lastClickedIndex = null;
+    let sortCol = 'title';
+    let sortAsc = true;
+    let modalReleaseId = null;
+
+    const countEl = document.getElementById('selected-count');
+    const genBtn = document.getElementById('generate-btn');
+    const searchInput = document.getElementById('search');
+    const headerCheck = document.getElementById('header-check');
+    const listView = document.getElementById('list-view');
+    const gridView = document.getElementById('grid-view');
+    const table = document.getElementById('release-table');
+    const tbody = table.querySelector('tbody');
+
+    // Modal elements
+    const modal = document.getElementById('track-modal');
+    const modalTitle = document.getElementById('modal-title');
+    const modalMeta = document.getElementById('modal-meta');
+    const modalTracks = document.getElementById('modal-tracks');
+    const modalStatus = document.getElementById('modal-status');
+
+    // --- Date Formatting (DD/MM/YYYY) ---
+    function formatDate(dateStr) {
+        if (!dateStr || dateStr === '—') return '—';
+        try {
+            const d = new Date(dateStr);
+            const day = String(d.getDate()).padStart(2, '0');
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const year = d.getFullYear();
+            return `${day}/${month}/${year}`;
+        } catch {
+            return dateStr;
+        }
+    }
+
+    // Format all dates on page load (skip header)
+    document.querySelectorAll('tbody .col-added').forEach(td => {
+        const dateStr = td.textContent.trim();
+        td.textContent = formatDate(dateStr);
+    });
+
+    // --- Refresh Collection ---
+    document.getElementById('refresh-collection').addEventListener('click', function() {
+        const btn = this;
+        btn.classList.add('loading');
+        btn.disabled = true;
+        window.location.reload();
+    });
+
+    // --- Bulk Auto-fill ---
+    document.getElementById('bulk-autofill').addEventListener('click', async function() {
+        const selectedReleases = [...tbody.querySelectorAll('input[type="checkbox"]:checked')].map(cb => {
+            return cb.closest('.release-row').dataset.rid;
+        });
+
+        if (selectedReleases.length === 0) {
+            alert('Please select at least one release to auto-fill.');
+            return;
+        }
+
+        if (!confirm(`Auto-fill BPM for ${selectedReleases.length} selected release(s)?\n\nThis will search your music library and fill in missing BPM values.`)) {
+            return;
+        }
+
+        const btn = this;
+        const originalText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Processing...';
+
+        let totalFilled = 0;
+        let totalTracks = 0;
+        let processed = 0;
+
+        for (const releaseId of selectedReleases) {
+            try {
+                const response = await fetch(`/api/release/${releaseId}/autofill-all`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+
+                const data = await response.json();
+                if (data.ok) {
+                    totalFilled += data.filled;
+                    totalTracks += data.total;
+                }
+                processed++;
+                btn.textContent = `Processing ${processed}/${selectedReleases.length}...`;
+            } catch (err) {
+                console.error('Bulk auto-fill error:', err);
+            }
+        }
+
+        btn.disabled = false;
+        btn.textContent = originalText;
+
+        // Mark releases as having edits
+        selectedReleases.forEach(rid => {
+            document.querySelectorAll(`.title-link[data-rid="${rid}"]`).forEach(el => {
+                el.classList.add('has-edits');
+            });
+        });
+
+        alert(`Bulk auto-fill complete!\n\nFilled ${totalFilled} BPM values across ${totalTracks} tracks in ${selectedReleases.length} release(s).`);
+        
+        // Reload stats
+        loadStats();
+    });
+
+    // --- Load Collection Stats ---
+    async function loadStats() {
+        const statsLoading = document.getElementById('stats-loading');
+        const statsContent = document.getElementById('stats-content');
+        const statsBpm = document.getElementById('stats-bpm');
+        const statsDuration = document.getElementById('stats-duration');
+
+        try {
+            const response = await fetch('/api/collection/stats');
+            const data = await response.json();
+
+            if (data.ok) {
+                statsBpm.textContent = `${data.tracks_with_bpm}/${data.total_tracks} (${data.bpm_percentage}%)`;
+                statsDuration.textContent = `${data.tracks_with_duration}/${data.total_tracks} (${data.duration_percentage}%)`;
+                statsLoading.style.display = 'none';
+                statsContent.style.display = 'inline';
+            }
+        } catch (err) {
+            console.error('Failed to load stats:', err);
+            statsLoading.textContent = 'Stats unavailable';
+        }
+    }
+
+    // Load stats on page load
+    loadStats();
+
+    // --- Helpers ---
+    function getVisibleRows() {
+        return [...tbody.querySelectorAll('.release-row:not(.hidden)')];
+    }
+    function getVisibleCards() {
+        return [...document.querySelectorAll('.release-card:not(.hidden)')];
+    }
+    function getVisibleCheckboxes() {
+        if (currentView === 'list') return getVisibleRows().map(r => r.querySelector('input[type="checkbox"]'));
+        return getVisibleCards().map(c => c.querySelector('.grid-cb'));
+    }
+
+    function syncCheckboxes(sourceView) {
+        const rows = tbody.querySelectorAll('.release-row');
+        const cards = document.querySelectorAll('.release-card');
+        rows.forEach((row, i) => {
+            const listCb = row.querySelector('input[type="checkbox"]');
+            const card = cards[i];
+            if (!card) return;
+            const gridCb = card.querySelector('.grid-cb');
+            if (sourceView === 'list') {
+                gridCb.checked = listCb.checked;
+            } else {
+                listCb.checked = gridCb.checked;
+            }
+        });
+    }
+
+    function updateCount() {
+        const n = tbody.querySelectorAll('input[type="checkbox"]:checked').length;
+        countEl.textContent = n + ' selected';
+        genBtn.disabled = n === 0;
+        const visible = getVisibleCheckboxes();
+        const visibleChecked = visible.filter(cb => cb.checked).length;
+        headerCheck.checked = visible.length > 0 && visibleChecked === visible.length;
+        headerCheck.indeterminate = visibleChecked > 0 && visibleChecked < visible.length;
+    }
+
+    // --- View Toggle ---
+    document.querySelectorAll('.view-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const view = btn.dataset.view;
+            if (view === currentView) return;
+            document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            currentView = view;
+            if (view === 'list') {
+                listView.className = 'view-active';
+                gridView.className = 'view-hidden';
+                syncCheckboxes('grid');
+            } else {
+                gridView.className = 'view-active';
+                listView.className = 'view-hidden';
+                syncCheckboxes('list');
+            }
+            lastClickedIndex = null;
+            updateCount();
+        });
+    });
+
+    // --- Shift+Click Selection ---
+    function handleShiftClick(e, items, getCb) {
+        const item = e.target.closest(items === 'row' ? '.release-row' : '.release-card');
+        if (!item) return;
+        const cb = getCb(item);
+        if (!cb) return;
+        const allItems = items === 'row' ? getVisibleRows() : getVisibleCards();
+        const clickedIdx = allItems.indexOf(item);
+        if (e.shiftKey && lastClickedIndex !== null && lastClickedIndex !== clickedIdx) {
+            const start = Math.min(lastClickedIndex, clickedIdx);
+            const end = Math.max(lastClickedIndex, clickedIdx);
+            const checked = cb.checked;
+            for (let i = start; i <= end; i++) {
+                getCb(allItems[i]).checked = checked;
+            }
+        }
+        lastClickedIndex = clickedIdx;
+        syncCheckboxes(currentView);
+        updateCount();
+    }
+
+    // List view: click row to toggle (but NOT on title links or genre filters)
+    tbody.addEventListener('click', (e) => {
+        // Title link opens modal — don't toggle checkbox
+        if (e.target.closest('.title-link')) return;
+        // Genre chip — set search, don't toggle checkbox
+        if (e.target.closest('.genre-chip')) {
+            const genre = e.target.closest('.genre-chip').dataset.genre || '';
+            if (genre) {
+                searchInput.value = genre;
+                searchInput.dispatchEvent(new Event('input'));
+            }
+            return;
+        }
+
+        if (e.target.tagName === 'INPUT') {
+            handleShiftClick(e, 'row', r => r.querySelector('input[type="checkbox"]'));
+            return;
+        }
+        const row = e.target.closest('.release-row');
+        if (!row) return;
+        const cb = row.querySelector('input[type="checkbox"]');
+        cb.checked = !cb.checked;
+        handleShiftClick(e, 'row', r => r.querySelector('input[type="checkbox"]'));
+    });
+
+    // Grid view: shift+click
+    document.querySelector('.release-grid').addEventListener('change', (e) => {
+        if (e.target.classList.contains('grid-cb')) {
+            handleShiftClick(e, 'card', c => c.querySelector('.grid-cb'));
+        }
+    });
+
+    // --- Select All / None ---
+    document.getElementById('select-all').addEventListener('click', () => {
+        getVisibleCheckboxes().forEach(cb => cb.checked = true);
+        syncCheckboxes(currentView);
+        updateCount();
+    });
+    document.getElementById('select-none').addEventListener('click', () => {
+        getVisibleCheckboxes().forEach(cb => cb.checked = false);
+        syncCheckboxes(currentView);
+        updateCount();
+    });
+    headerCheck.addEventListener('change', () => {
+        const checked = headerCheck.checked;
+        getVisibleCheckboxes().forEach(cb => cb.checked = checked);
+        syncCheckboxes(currentView);
+        updateCount();
+    });
+
+    // --- Filter / Search ---
+    searchInput.addEventListener('input', () => {
+        const q = searchInput.value.toLowerCase().trim();
+        tbody.querySelectorAll('.release-row').forEach(row => {
+            row.classList.toggle('hidden', q && !(row.dataset.search || '').includes(q));
+        });
+        document.querySelectorAll('.release-card').forEach(card => {
+            card.classList.toggle('hidden', q && !(card.dataset.search || '').includes(q));
+        });
+        lastClickedIndex = null;
+        updateCount();
+    });
+
+    // --- Sortable Columns ---
+    document.querySelectorAll('.sortable').forEach(th => {
+        th.addEventListener('click', () => {
+            const col = th.dataset.sort;
+            if (sortCol === col) { sortAsc = !sortAsc; } else { sortCol = col; sortAsc = true; }
+            document.querySelectorAll('.sortable .sort-arrow').forEach(a => a.textContent = '');
+            th.querySelector('.sort-arrow').textContent = sortAsc ? '▲' : '▼';
+            const rows = [...tbody.querySelectorAll('.release-row')];
+            rows.sort((a, b) => {
+                let va, vb;
+                if (col === 'year' || col === 'tracks') {
+                    va = parseInt(a.dataset[col]) || 0;
+                    vb = parseInt(b.dataset[col]) || 0;
+                    return sortAsc ? va - vb : vb - va;
+                }
+                va = a.dataset[col] || '';
+                vb = b.dataset[col] || '';
+                if (col === 'added') {
+                    // Date sort: empty values go last
+                    if (!va && !vb) return 0;
+                    if (!va) return 1;
+                    if (!vb) return -1;
+                }
+                return sortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+            });
+            rows.forEach(r => tbody.appendChild(r));
+        });
+    });
+
+    // --- Track Metadata Modal ---
+    function openModal(releaseId) {
+        modalReleaseId = releaseId;
+        modalTitle.textContent = 'Loading…';
+        modalMeta.textContent = '';
+        modalTracks.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:2rem;color:#888">Loading tracks…</td></tr>';
+        modalStatus.textContent = '';
+        modal.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+
+        fetch(`/api/release/${releaseId}/tracks`)
+            .then(r => r.json())
+            .then(data => {
+                modalTitle.textContent = data.title || 'Unknown';
+                const parts = [];
+                if (data.artist) parts.push(data.artist);
+                if (data.label) parts.push(data.label);
+                if (data.year) parts.push(data.year);
+                if (data.genres && data.genres.length) parts.push(data.genres.join(', '));
+                modalMeta.textContent = parts.join(' · ');
+
+                const tracks = data.tracklist || [];
+                if (!tracks.length) {
+                    modalTracks.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:2rem;color:#888">No tracks found</td></tr>';
+                    return;
+                }
+                modalTracks.innerHTML = tracks.map((t, i) => `
+                    <tr>
+                        <td class="te-pos">${t.position || ''}</td>
+                        <td class="te-title">${t.title || ''}${t.artist ? ' <span class="te-artist">(' + t.artist + ')</span>' : ''}</td>
+                        <td><input type="text" class="te-input te-duration" data-idx="${i}" value="${t.duration || ''}" placeholder="MM:SS"></td>
+                        <td><input type="text" class="te-input te-bpm" data-idx="${i}" value="${t.bpm || ''}" placeholder="—"></td>
+                        <td><input type="text" class="te-input te-rating" data-idx="${i}" value="${t.rating || ''}" placeholder="—"></td>
+                        <td><input type="text" class="te-notes te-note" data-idx="${i}" value="${t.notes || ''}" placeholder="Add notes…"></td>
+                    </tr>
+                `).join('');
+            })
+            .catch(() => {
+                modalTracks.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:2rem;color:#e74c3c">Failed to load tracks</td></tr>';
+            });
+    }
+
+    function closeModal() {
+        modal.style.display = 'none';
+        document.body.style.overflow = '';
+        modalReleaseId = null;
+    }
+
+    function saveModal() {
+        if (!modalReleaseId) return;
+        const tracks = {};
+        modalTracks.querySelectorAll('.te-bpm').forEach(input => {
+            const idx = input.dataset.idx;
+            if (!tracks[idx]) tracks[idx] = {};
+            tracks[idx].bpm = input.value.trim();
+        });
+        modalTracks.querySelectorAll('.te-rating').forEach(input => {
+            const idx = input.dataset.idx;
+            if (!tracks[idx]) tracks[idx] = {};
+            tracks[idx].rating = input.value.trim();
+        });
+        modalTracks.querySelectorAll('.te-duration').forEach(input => {
+            const idx = input.dataset.idx;
+            if (!tracks[idx]) tracks[idx] = {};
+            tracks[idx].duration = input.value.trim();
+        });
+        modalTracks.querySelectorAll('.te-note').forEach(input => {
+            const idx = input.dataset.idx;
+            if (!tracks[idx]) tracks[idx] = {};
+            tracks[idx].notes = input.value.trim();
+        });
+
+        modalStatus.textContent = 'Saving…';
+        modalStatus.className = 'modal-status';
+
+        fetch(`/api/release/${modalReleaseId}/tracks`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tracks }),
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.ok) {
+                modalStatus.textContent = 'Saved';
+                modalStatus.className = 'modal-status saved';
+                // Mark title links as having edits
+                document.querySelectorAll(`.title-link[data-rid="${modalReleaseId}"]`).forEach(el => {
+                    el.classList.add('has-edits');
+                });
+                setTimeout(closeModal, 600);
+            } else {
+                modalStatus.textContent = 'Error saving';
+                modalStatus.className = 'modal-status error';
+            }
+        })
+        .catch(() => {
+            modalStatus.textContent = 'Error saving';
+            modalStatus.className = 'modal-status error';
+        });
+    }
+
+    // Title link clicks — open modal
+    document.addEventListener('click', (e) => {
+        const link = e.target.closest('.title-link');
+        if (!link) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openModal(link.dataset.rid);
+    });
+
+    document.getElementById('modal-close').addEventListener('click', closeModal);
+    document.getElementById('modal-cancel').addEventListener('click', closeModal);
+    document.getElementById('modal-save').addEventListener('click', saveModal);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.style.display !== 'none') closeModal(); });
+
+    // --- Auto-fill BPM ---
+    document.getElementById('modal-autofill').addEventListener('click', async function() {
+        const btn = this;
+        const originalText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Searching...';
+        modalStatus.textContent = 'Searching local music library...';
+        modalStatus.className = 'modal-status';
+
+        const rows = modalTracks.querySelectorAll('tr');
+        let filled = 0;
+        let total = 0;
+
+        for (const row of rows) {
+            const titleCell = row.querySelector('.te-title');
+            if (!titleCell) continue;
+
+            total++;
+
+            // Extract title and artist from the cell
+            const fullText = titleCell.textContent.trim();
+            const artistMatch = fullText.match(/\(([^)]+)\)$/);
+            const artist = artistMatch ? artistMatch[1] : '';
+            const title = fullText.replace(/\s*\([^)]+\)$/, '').trim();
+
+            try {
+                const response = await fetch('/api/track/autofill', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ title, artist })
+                });
+
+                const data = await response.json();
+
+                if (data.found) {
+                    const bpmInput = row.querySelector('.te-bpm');
+                    const durationInput = row.querySelector('.te-duration');
+                    
+                    // Fill BPM if empty
+                    if (bpmInput && data.bpm && !bpmInput.value) {
+                        bpmInput.value = data.bpm;
+                        filled++;
+                    }
+                    
+                    // Fill duration if empty and available
+                    if (durationInput && data.duration && !durationInput.value) {
+                        durationInput.value = data.duration;
+                    }
+                }
+            } catch (err) {
+                console.error('Auto-fill error:', err);
+            }
+        }
+
+        btn.disabled = false;
+        btn.textContent = originalText;
+        
+        if (filled > 0) {
+            modalStatus.textContent = `Auto-filled ${filled}/${total} tracks`;
+            modalStatus.className = 'modal-status saved';
+        } else {
+            modalStatus.textContent = 'No matches found in music library';
+            modalStatus.className = 'modal-status';
+        }
+    });
+
+    // --- Before submit: prompt for filename ---
+    document.getElementById('label-form').addEventListener('submit', (e) => {
+        if (currentView === 'grid') syncCheckboxes('grid');
+        const count = tbody.querySelectorAll('input[type="checkbox"]:checked').length;
+        const defaultName = 'labels_' + new Date().toISOString().slice(0, 10);
+        const name = prompt(`Name your PDF file (${count} releases selected):`, defaultName);
+        if (name === null) { e.preventDefault(); return; }
+        document.getElementById('filename-input').value = name.trim() || defaultName;
+    });
+})();
+</script>
+{% endblock %}

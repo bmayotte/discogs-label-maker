@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Login — Discogs Label Maker{% endblock %}
+{% block content %}
+<div class="login-container">
+    <h1>Welcome</h1>
+    <p>Connect your Discogs account to generate labels for your record collection.</p>
+
+    {% if has_oauth %}
+    <a href="{{ url_for('main.login_oauth') }}" class="btn btn-primary btn-lg">Login with Discogs</a>
+    <div class="divider"><span>or</span></div>
+    {% endif %}
+
+    <form method="POST" action="{{ url_for('main.login_token') }}" class="token-form">
+        <h3>Login with Personal Token</h3>
+        <p class="hint">Get your token at <a href="https://www.discogs.com/settings/developers" target="_blank" rel="noopener">discogs.com/settings/developers</a></p>
+        <label for="username">Discogs Username</label>
+        <input type="text" id="username" name="username" required placeholder="your_username">
+        <label for="token">Personal Access Token</label>
+        <input type="text" id="token" name="token" required placeholder="paste your token here">
+        <div class="remember-row">
+            <label class="remember-label"><input type="checkbox" name="remember" value="1" checked> Remember me</label>
+        </div>
+        <button type="submit" class="btn btn-primary">Connect</button>
+    </form>
+</div>
+{% endblock %}

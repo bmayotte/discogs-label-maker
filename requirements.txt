@@ -1,0 +1,7 @@
+discogs-client
+python-dotenv
+reportlab
+flask
+requests-oauthlib
+mutagen
+gunicorn
